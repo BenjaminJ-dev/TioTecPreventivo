@@ -10,7 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.tiotecpreventivo.data.remote.AccionChecklistRemota
-import com.example.tiotecpreventivo.data.remote.ChecklistRetrofit
+import com.example.tiotecpreventivo.data.Sesiones
+import retrofit2.HttpException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,13 +25,20 @@ class RecordatorioPreventivoWorker(contexto: Context, parametros: WorkerParamete
         if (!NotificacionHelper.puedeMostrar(applicationContext)) return Result.success()
 
         return try {
-            val respuesta = ChecklistRetrofit.api.obtenerTodas()
+            val sesiones = Sesiones.obtener(applicationContext)
+            val sesion = sesiones.restaurar() ?: return Result.success()
+            if (sesion.usuario.id != inputData.getString(CUENTA) || sesion.usuario.rol != "USUARIO") {
+                return Result.success()
+            }
+            val respuesta = sesiones.cliente(sesion).api.obtenerTodas()
             val acciones = respuesta.body() ?: return Result.failure()
             currentCoroutineContext().ensureActive()
-            if (hayPendientes(recomendaciones, acciones)) {
+            if (sesiones.sesion.value === sesion && hayPendientes(recomendaciones, acciones)) {
                 NotificacionHelper.mostrar(applicationContext)
             }
             Result.success()
+        } catch (_: HttpException) {
+            Result.failure()
         } catch (_: SecurityException) {
             Result.failure()
         } catch (_: IOException) {
@@ -39,6 +47,7 @@ class RecordatorioPreventivoWorker(contexto: Context, parametros: WorkerParamete
     }
 
     companion object {
+        private const val CUENTA = "cuenta"
         private const val NOMBRE = "recordatorio_recomendaciones"
         private const val RECOMENDACIONES = "recomendaciones"
 
@@ -46,11 +55,11 @@ class RecordatorioPreventivoWorker(contexto: Context, parametros: WorkerParamete
             WorkManager.getInstance(contexto).cancelUniqueWork("recordatorio_preventivo_diario")
         }
 
-        fun programar(contexto: Context, recomendaciones: IntArray) {
+        fun programar(contexto: Context, recomendaciones: IntArray, cuenta: String) {
             val trabajo = OneTimeWorkRequestBuilder<RecordatorioPreventivoWorker>()
                 .setInitialDelay(30, TimeUnit.SECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(RECOMENDACIONES to recomendaciones))
+                .setInputData(workDataOf(RECOMENDACIONES to recomendaciones, CUENTA to cuenta))
                 .build()
             WorkManager.getInstance(contexto).enqueueUniqueWork(
                 NOMBRE, ExistingWorkPolicy.REPLACE, trabajo

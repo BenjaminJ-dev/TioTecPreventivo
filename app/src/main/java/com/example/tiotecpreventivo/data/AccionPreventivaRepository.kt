@@ -4,7 +4,6 @@ import android.util.Log
 import com.example.tiotecpreventivo.data.remote.AccionChecklistRemota
 import com.example.tiotecpreventivo.data.remote.CambioChecklistRemoto
 import com.example.tiotecpreventivo.data.remote.ChecklistApiService
-import com.example.tiotecpreventivo.data.remote.ChecklistRetrofit
 import com.google.gson.JsonParseException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,7 +13,7 @@ import java.io.IOException
 class AccionPreventivaRepository(
     private val dao: AccionPreventivaDao,
     private val puedeAccederAlBackend: () -> Boolean,
-    private val api: ChecklistApiService = ChecklistRetrofit.api
+    private val api: ChecklistApiService
 ) {
     private val sincronizacion = Mutex()
 

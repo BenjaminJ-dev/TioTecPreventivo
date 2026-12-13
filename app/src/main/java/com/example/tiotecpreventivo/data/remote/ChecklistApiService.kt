@@ -10,16 +10,16 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 
 interface ChecklistApiService {
-    @GET("api/v1/acciones-preventivas")
+    @GET("api/v1/acciones-preventivas/me")
     suspend fun obtenerTodas(): Response<List<AccionChecklistRemota>>
 
-    @POST("api/v1/acciones-preventivas")
+    @POST("api/v1/acciones-preventivas/me")
     suspend fun crear(@Body accion: AccionChecklistRemota): Response<Unit>
 
-    @PUT("api/v1/acciones-preventivas/{id}")
+    @PUT("api/v1/acciones-preventivas/me/{id}")
     suspend fun actualizar(@Path("id") id: Int, @Body cambio: CambioChecklistRemoto): Response<Unit>
 
-    @DELETE("api/v1/acciones-preventivas/{id}")
+    @DELETE("api/v1/acciones-preventivas/me/{id}")
     suspend fun eliminar(@Path("id") id: Int): Response<Unit>
 }
 

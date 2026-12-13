@@ -1,41 +1,29 @@
 package com.example.tiotecpreventivo.ui.viewmodel
 
-import android.Manifest
 import android.app.Application
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.tiotecpreventivo.data.AccionPreventiva
 import com.example.tiotecpreventivo.data.AccionPreventivaRepository
-import com.example.tiotecpreventivo.data.DatabaseProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
-class TioTecViewModel(application: Application) : AndroidViewModel(application) {
+class TioTecViewModel(
+    application: Application,
+    private val repository: AccionPreventivaRepository
+) : AndroidViewModel(application) {
+    private val listaAcciones = mutableStateMapOf<Int, Boolean>()
+    fun completada(id: Int) = listaAcciones[id] == true
+    private var disponibles = emptySet<Int>()
+    fun usarCatalogo(ids: List<Int>) {
+        disponibles = ids.toSet()
+    }
 
-    private val dao = DatabaseProvider
-        .obtenerBaseDeDatos(application)
-        .accionPreventivaDao()
-
-    private val repository = AccionPreventivaRepository(
-        dao = dao,
-        puedeAccederAlBackend = {
-            Build.VERSION.SDK_INT < 37 ||
-                ContextCompat.checkSelfPermission(
-                    application, Manifest.permission.ACCESS_LOCAL_NETWORK
-                ) == PackageManager.PERMISSION_GRANTED
-        }
-    )
-
-    private val listaAcciones = mutableStateListOf(false, false, false, false)
-    val accionesCompletadas: List<Boolean> = listaAcciones
     private val accionesEditadas = mutableSetOf<Int>()
     private val guardadosEnCurso = mutableSetOf<Job>()
 
@@ -59,14 +47,14 @@ class TioTecViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun mostrarAccionesGuardadas(acciones: List<AccionPreventiva>) {
         for (accion in acciones) {
-            if (accion.id in listaAcciones.indices && accion.id !in accionesEditadas) {
+            if (accion.id !in accionesEditadas) {
                 listaAcciones[accion.id] = accion.completada
             }
         }
     }
 
     fun cambiarAccion(indice: Int, marcada: Boolean) {
-        if (reiniciandoProgreso || indice !in listaAcciones.indices) return
+        if (reiniciandoProgreso || indice !in disponibles) return
 
         accionesEditadas.add(indice)
         listaAcciones[indice] = marcada
@@ -84,6 +72,7 @@ class TioTecViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun reiniciarProgreso() {
+        val ids = disponibles.toList()
         if (reiniciandoProgreso) return
 
         reiniciandoProgreso = true
@@ -91,7 +80,6 @@ class TioTecViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             try {
                 guardadosEnCurso.toList().joinAll()
-                val ids = listaAcciones.indices.toList()
                 if (repository.reiniciarProgreso(ids)) {
                     for (id in ids) {
                         listaAcciones[id] = false

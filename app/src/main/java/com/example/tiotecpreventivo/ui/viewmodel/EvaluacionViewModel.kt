@@ -16,7 +16,6 @@ class EvaluacionViewModel(
     application: Application,
     private val repository: EvaluacionRepository
 ) : AndroidViewModel(application) {
-    constructor(application: Application) : this(application, EvaluacionRepository.remoto(application))
 
     var preguntas by mutableStateOf<List<PreguntaEvaluacion>>(emptyList())
         private set

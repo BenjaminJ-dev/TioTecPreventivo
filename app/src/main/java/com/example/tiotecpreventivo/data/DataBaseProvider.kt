@@ -15,19 +15,10 @@ object DatabaseProvider {
         }
     }
 
-    @Volatile
-    private var INSTANCE: AppDatabase? = null
-
-    fun obtenerBaseDeDatos(context: Context): AppDatabase {
-        return INSTANCE ?: synchronized(this) {
-            val instancia = Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "tiotec_database"
-            ).addMigrations(migracionChecklist).build()
-
-            INSTANCE = instancia
-            instancia
-        }
-    }
+    fun abrir(context: Context, cuenta: String): AppDatabase =
+        Room.databaseBuilder(
+            context.applicationContext,
+            AppDatabase::class.java,
+            "tiotec_${java.util.UUID.fromString(cuenta)}"
+        ).addMigrations(migracionChecklist).build()
 }

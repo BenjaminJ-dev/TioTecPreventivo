@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- El host se lee del dominio permitido en xml/checklist_network_security.xml. -->
+    <string name="url_usuarios" translatable="false">http://%1$s:8081/</string>
+    <string name="url_preventivo" translatable="false">http://%1$s:8080/</string>
+</resources>

@@ -10,12 +10,11 @@ interface EvaluacionApiService {
     @GET("api/v1/preguntas")
     suspend fun preguntas(): List<PreguntaRemota>
 
-    @GET("api/v1/evaluaciones/{perfilId}")
-    suspend fun evaluacion(@Path("perfilId") perfilId: String): EvaluacionRemota
+    @GET("api/v1/evaluaciones/me")
+    suspend fun evaluacion(): EvaluacionRemota
 
-    @PUT("api/v1/evaluaciones/{perfilId}/respuestas/{preguntaId}")
+    @PUT("api/v1/evaluaciones/me/respuestas/{preguntaId}")
     suspend fun guardar(
-        @Path("perfilId") perfilId: String,
         @Path("preguntaId") preguntaId: Int,
         @Body cambio: CambioRespuesta
     ): RespuestaRemota
@@ -24,8 +23,11 @@ interface EvaluacionApiService {
 data class PreguntaRemota(
     @SerializedName("id") val id: Int,
     @SerializedName("texto") val texto: String,
-    @SerializedName("orden") val orden: Int
+    @SerializedName("orden") val orden: Int,
+    val recomendacion: Consejo? = null
 )
+
+class Consejo(val id: Int, val texto: String)
 
 data class EvaluacionRemota(
     @SerializedName("respuestas") val respuestas: List<RespuestaRemota>,

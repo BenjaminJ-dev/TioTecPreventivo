@@ -47,7 +47,7 @@ class EvaluacionViewModelTest {
         Dispatchers.setMain(dispatcher)
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                modelClass.cast(EvaluacionViewModel(app, EvaluacionRepository(api) { perfil }))!!
+                modelClass.cast(EvaluacionViewModel(app, EvaluacionRepository(api)))!!
         }
         modelo = ViewModelProvider(store, factory)[EvaluacionViewModel::class.java]
     }
@@ -69,7 +69,7 @@ class EvaluacionViewModelTest {
         assertEquals(listOf(1, 2, 3, 4), modelo.preguntas.map { it.id })
         assertEquals(listOf("Pregunta 1", "Pregunta 2", "Pregunta 3", "Pregunta 4"), modelo.preguntas.map { it.texto })
         assertEquals(listOf(null, true, null, false), modelo.preguntas.map { it.respuesta })
-        assertEquals(listOf(perfil), api.perfiles)
+        assertEquals(1, api.consultas)
         assertFalse(modelo.validarRespuestas())
         assertTrue(modelo.mostrarError)
     }
@@ -87,7 +87,7 @@ class EvaluacionViewModelTest {
         assertEquals(true, modelo.preguntas.first().respuesta)
         dispatcher.scheduler.runCurrent()
         assertEquals(false, modelo.preguntas.first().respuesta)
-        assertEquals(listOf(Triple(perfil, 1, true), Triple(perfil, 1, false)), api.envios)
+        assertEquals(listOf(Pair(1, true), Pair(1, false)), api.envios)
     }
 
     @Test
@@ -108,7 +108,7 @@ class EvaluacionViewModelTest {
         dispatcher.scheduler.runCurrent()
         assertNull(modelo.errorRed)
         assertEquals(true, api.respuestas[2])
-        assertEquals(listOf(Triple(perfil, 2, false)), api.envios)
+        assertEquals(listOf(Pair(2, false)), api.envios)
     }
 
     @Test
@@ -151,8 +151,8 @@ class EvaluacionViewModelTest {
 
     private class ApiEnMemoria : EvaluacionApiService {
         val respuestas = mutableMapOf<Int, Boolean>()
-        val envios = mutableListOf<Triple<String, Int, Boolean>>()
-        val perfiles = mutableListOf<String>()
+        val envios = mutableListOf<Pair<Int, Boolean>>()
+        var consultas = 0
         var sinRed = false
 
         override suspend fun preguntas(): List<PreguntaRemota> {
@@ -160,17 +160,17 @@ class EvaluacionViewModelTest {
             return (4 downTo 1).map { PreguntaRemota(it, "Pregunta $it", it) }
         }
 
-        override suspend fun evaluacion(perfilId: String): EvaluacionRemota {
+        override suspend fun evaluacion(): EvaluacionRemota {
             comprobarConexion()
-            perfiles.add(perfilId)
+            consultas++
             return EvaluacionRemota(
                 respuestas.map { (id, respuesta) -> RespuestaRemota(id, respuesta) },
                 (1..4).filterNot(respuestas::containsKey)
             )
         }
 
-        override suspend fun guardar(perfilId: String, preguntaId: Int, cambio: CambioRespuesta): RespuestaRemota {
-            envios.add(Triple(perfilId, preguntaId, cambio.respuesta))
+        override suspend fun guardar(preguntaId: Int, cambio: CambioRespuesta): RespuestaRemota {
+            envios.add(Pair(preguntaId, cambio.respuesta))
             comprobarConexion()
             respuestas[preguntaId] = cambio.respuesta
             return RespuestaRemota(preguntaId, cambio.respuesta)
