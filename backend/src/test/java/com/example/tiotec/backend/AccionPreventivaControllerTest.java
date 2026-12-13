@@ -1,8 +1,10 @@
 package com.example.tiotec.backend;
 
 import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +30,8 @@ class AccionPreventivaControllerTest {
     @Mock(mockMaker = MockMakers.PROXY)
     private JdbcClient.MappedQuerySpec<AccionPreventiva> consulta;
 
+    private final UUID usuarioId = UUID.randomUUID();
+    private final Principal principal = usuarioId::toString;
     private AccionPreventivaController controlador;
 
     @BeforeEach
@@ -41,10 +45,10 @@ class AccionPreventivaControllerTest {
         when(sentencia.update()).thenReturn(1);
 
         var accion = new AccionPreventiva(0, false);
-        var respuesta = controlador.crear(accion);
+        var respuesta = controlador.crear(principal, accion);
 
         assertEquals(HttpStatus.CREATED, respuesta.getStatusCode());
-        assertEquals(URI.create("/api/v1/acciones-preventivas/0"), respuesta.getHeaders().getLocation());
+        assertEquals(URI.create("/api/v1/acciones-preventivas/me/0"), respuesta.getHeaders().getLocation());
         assertEquals(accion, respuesta.getBody());
     }
 
@@ -54,7 +58,7 @@ class AccionPreventivaControllerTest {
         when(sentencia.update()).thenThrow(new DuplicateKeyException("ID duplicado"));
 
         var error = assertThrows(ResponseStatusException.class,
-                () -> controlador.crear(new AccionPreventiva(0, false)));
+                () -> controlador.crear(principal, new AccionPreventiva(0, false)));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
     }
@@ -62,11 +66,13 @@ class AccionPreventivaControllerTest {
     @Test
     void listarDevuelveLasAccionesDeLaConsultaOrdenadaPorId() {
         var acciones = List.of(new AccionPreventiva(0, true), new AccionPreventiva(3, false));
-        when(jdbc.sql("SELECT id, completada FROM acciones_preventivas ORDER BY id")).thenReturn(sentencia);
+        when(jdbc.sql("SELECT id, completada FROM acciones_usuario WHERE usuario_id = ? AND id IN (SELECT id FROM recomendaciones WHERE activa) ORDER BY id"))
+                .thenReturn(sentencia);
+        when(sentencia.param(usuarioId)).thenReturn(sentencia);
         when(sentencia.query(AccionPreventiva.class)).thenReturn(consulta);
         when(consulta.list()).thenReturn(acciones);
 
-        assertEquals(acciones, controlador.listar());
+        assertEquals(acciones, controlador.listar(principal));
     }
 
     @Test
@@ -75,7 +81,7 @@ class AccionPreventivaControllerTest {
         prepararConsultaPorId(3);
         when(consulta.optional()).thenReturn(Optional.of(accion));
 
-        assertEquals(accion, controlador.consultar(3));
+        assertEquals(accion, controlador.consultar(principal, 3));
     }
 
     @Test
@@ -83,7 +89,7 @@ class AccionPreventivaControllerTest {
         prepararConsultaPorId(9);
         when(consulta.optional()).thenReturn(Optional.empty());
 
-        var error = assertThrows(ResponseStatusException.class, () -> controlador.consultar(9));
+        var error = assertThrows(ResponseStatusException.class, () -> controlador.consultar(principal, 9));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
     }
@@ -93,7 +99,7 @@ class AccionPreventivaControllerTest {
         prepararActualizacion(3, true);
         when(sentencia.update()).thenReturn(1);
 
-        var actualizada = controlador.actualizar(3, new AccionPreventivaController.Actualizacion(true));
+        var actualizada = controlador.actualizar(principal, 3, new AccionPreventivaController.Actualizacion(true));
 
         assertEquals(new AccionPreventiva(3, true), actualizada);
     }
@@ -104,7 +110,7 @@ class AccionPreventivaControllerTest {
         when(sentencia.update()).thenReturn(0);
 
         var error = assertThrows(ResponseStatusException.class,
-                () -> controlador.actualizar(9, new AccionPreventivaController.Actualizacion(false)));
+                () -> controlador.actualizar(principal, 9, new AccionPreventivaController.Actualizacion(false)));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
     }
@@ -114,7 +120,7 @@ class AccionPreventivaControllerTest {
         prepararEliminacion(3);
         when(sentencia.update()).thenReturn(1);
 
-        var respuesta = controlador.eliminar(3);
+        var respuesta = controlador.eliminar(principal, 3);
 
         assertEquals(HttpStatus.NO_CONTENT, respuesta.getStatusCode());
         assertNull(respuesta.getBody());
@@ -125,29 +131,29 @@ class AccionPreventivaControllerTest {
         prepararEliminacion(9);
         when(sentencia.update()).thenReturn(0);
 
-        var error = assertThrows(ResponseStatusException.class, () -> controlador.eliminar(9));
+        var error = assertThrows(ResponseStatusException.class, () -> controlador.eliminar(principal, 9));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
     }
 
     private void prepararInsercion() {
-        when(jdbc.sql("INSERT INTO acciones_preventivas (id, completada) VALUES (?, ?)")).thenReturn(sentencia);
-        when(sentencia.params(0, false)).thenReturn(sentencia);
+        when(jdbc.sql("INSERT INTO acciones_usuario (usuario_id, id, completada) SELECT ?, id, ? FROM recomendaciones WHERE id = ? AND activa")).thenReturn(sentencia);
+        when(sentencia.params(usuarioId, false, 0)).thenReturn(sentencia);
     }
 
     private void prepararConsultaPorId(int id) {
-        when(jdbc.sql("SELECT id, completada FROM acciones_preventivas WHERE id = ?")).thenReturn(sentencia);
-        when(sentencia.param(id)).thenReturn(sentencia);
+        when(jdbc.sql("SELECT id, completada FROM acciones_usuario WHERE usuario_id = ? AND id IN (SELECT id FROM recomendaciones WHERE activa) AND id = ?")).thenReturn(sentencia);
+        when(sentencia.params(usuarioId, id)).thenReturn(sentencia);
         when(sentencia.query(AccionPreventiva.class)).thenReturn(consulta);
     }
 
     private void prepararActualizacion(int id, boolean completada) {
-        when(jdbc.sql("UPDATE acciones_preventivas SET completada = ? WHERE id = ?")).thenReturn(sentencia);
-        when(sentencia.params(completada, id)).thenReturn(sentencia);
+        when(jdbc.sql("UPDATE acciones_usuario SET completada = ? WHERE usuario_id = ? AND id IN (SELECT id FROM recomendaciones WHERE activa) AND id = ?")).thenReturn(sentencia);
+        when(sentencia.params(completada, usuarioId, id)).thenReturn(sentencia);
     }
 
     private void prepararEliminacion(int id) {
-        when(jdbc.sql("DELETE FROM acciones_preventivas WHERE id = ?")).thenReturn(sentencia);
-        when(sentencia.param(id)).thenReturn(sentencia);
+        when(jdbc.sql("DELETE FROM acciones_usuario WHERE usuario_id = ? AND id IN (SELECT id FROM recomendaciones WHERE activa) AND id = ?")).thenReturn(sentencia);
+        when(sentencia.params(usuarioId, id)).thenReturn(sentencia);
     }
 }

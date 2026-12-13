@@ -31,6 +31,7 @@ fun ResultadoTioTec(
     modifier: Modifier = Modifier,
     preguntas: List<String>,
     respuestas: List<Boolean?>,
+    recomendaciones: List<String?>,
     accionesCompletadas: List<Boolean>,
     reiniciandoProgreso: Boolean,
     errorReinicio: String?,
@@ -60,12 +61,6 @@ fun ResultadoTioTec(
         )
     }
 
-    val recomendaciones = listOf(
-        "Activa una copia de seguridad automática para tus archivos importantes.",
-        "Busca las actualizaciones pendientes del sistema y de tus aplicaciones.",
-        "Activa la verificación en dos pasos en tus cuentas importantes.",
-        "Revisa que las opciones de recuperación de tus cuentas estén actualizadas."
-    )
 
     val indicesConRiesgo = preguntas.indices.filter {
         respuestas[it] == false
@@ -120,6 +115,7 @@ fun ResultadoTioTec(
                             style = MaterialTheme.typography.titleMedium
                         )
 
+                        if (recomendaciones[indice] == null) return@Column
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(

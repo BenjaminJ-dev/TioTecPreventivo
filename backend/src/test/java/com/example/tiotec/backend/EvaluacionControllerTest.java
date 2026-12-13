@@ -2,35 +2,66 @@ package com.example.tiotec.backend;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
-import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class EvaluacionControllerTest {
-    private static final HttpClient CLIENTE = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static ConfigurableApplicationContext backend;
-    private static String url;
+    private static ServletWebServerApplicationContext backend;
+    private static MockMvc mvc;
 
     @TempDir
     static Path directorio;
 
+    private static final UUID LEGADO = UUID.randomUUID();
+
     @BeforeAll
+    static void prepararBaseAnterior() throws Exception {
+        try (var conexion = DriverManager.getConnection("jdbc:h2:file:" + directorio.resolve("tiotec"), "pruebas", "");
+             var sql = conexion.createStatement()) {
+            sql.execute("CREATE TABLE preguntas (id INT PRIMARY KEY, texto VARCHAR(512) NOT NULL, orden INT NOT NULL UNIQUE)");
+            sql.execute("INSERT INTO preguntas VALUES (1, 'Pregunta previa', 1)");
+            sql.execute("""
+                    CREATE TABLE respuestas_evaluacion (
+                        perfil_id UUID NOT NULL, pregunta_id INT NOT NULL REFERENCES preguntas(id),
+                        respuesta BOOLEAN NOT NULL, PRIMARY KEY (perfil_id, pregunta_id))
+                    """);
+            sql.execute("CREATE TABLE acciones_usuario (usuario_id UUID, id INT CHECK (id BETWEEN 0 AND 3), completada BOOLEAN NOT NULL, PRIMARY KEY(usuario_id,id))");
+            sql.execute("CREATE TABLE acciones_preventivas (id INT PRIMARY KEY, completada BOOLEAN NOT NULL)");
+            sql.execute("INSERT INTO acciones_preventivas VALUES (0, TRUE)");
+            try (var insertar = conexion.prepareStatement("INSERT INTO respuestas_evaluacion VALUES (?, 1, TRUE)")) {
+                insertar.setObject(1, LEGADO);
+                insertar.executeUpdate();
+            }
+        }
+        iniciar();
+        var jdbc = backend.getBean(JdbcClient.class);
+        jdbc.sql("INSERT INTO recomendaciones (id, pregunta_id, texto, activa) VALUES (9000, 1, 'Histórica', FALSE)").update();
+        jdbc.sql("INSERT INTO acciones_usuario VALUES (?, 9000, TRUE)").param(UUID.randomUUID()).update();
+    }
+
     static void iniciar() {
-        backend = SpringApplication.run(TioTecBackendApplication.class,
+        backend = (ServletWebServerApplicationContext) SpringApplication.run(TioTecBackendApplication.class,
+                "--TIOTEC_INTERNAL_TOKEN=" + UUID.randomUUID(), "--spring.datasource.username=pruebas",
+                "--spring.datasource.password=",
                 "--server.port=0", "--spring.datasource.url=jdbc:h2:file:" + directorio.resolve("tiotec"));
-        url = "http://127.0.0.1:" + backend.getEnvironment().getProperty("local.server.port") + "/api/v1";
+        // Prueba aislada de MVC y persistencia. SeguridadTest comprueba la autorización HTTP real.
+        mvc = MockMvcBuilders.webAppContextSetup(backend).build();
     }
 
     @AfterAll
@@ -42,30 +73,30 @@ class EvaluacionControllerTest {
 
     @Test
     void listaLasCuatroPreguntasEnElOrdenDeLaApp() throws Exception {
-        assertEquals(JSON.readTree("""
-                [
-                  {"id":1,"texto":"¿Realizas copias de seguridad de tus archivos importantes?","orden":1},
-                  {"id":2,"texto":"¿Mantienes actualizado tu teléfono y sus aplicaciones?","orden":2},
-                  {"id":3,"texto":"¿Usas una contraseña o método adicional de verificación en tus cuentas?","orden":3},
-                  {"id":4,"texto":"¿Tienes actualizado un correo o teléfono para recuperar tus cuentas?","orden":4}
-                ]
-                """), get("/preguntas", 200));
+        var preguntas = get("/preguntas", 200);
+        assertEquals(4, preguntas.size());
+        assertEquals("Pregunta previa", preguntas.get(0).required("texto").asText());
+        for (int i = 0; i < 4; i++) {
+            var pregunta = preguntas.get(i);
+            assertEquals(i + 1, pregunta.required("id").asInt());
+            assertEquals(i + 1, pregunta.required("orden").asInt());
+            assertEquals(i, pregunta.required("recomendacion").required("id").asInt());
+        }
     }
 
     @Test
     void guardaActualizaYRepiteLaMismaRespuestaSinDuplicarla() throws Exception {
         UUID perfil = UUID.randomUUID();
-        String evaluacion = "/evaluaciones/" + perfil;
-        String pregunta = evaluacion + "/respuestas/2";
+        String pregunta = "/evaluaciones/me/respuestas/2";
 
         assertEquals(JSON.readTree("""
                 {"preguntaId":2,"respuesta":true}
-                """), put(pregunta, "{\"respuesta\":true}", 200));
+                """), put(perfil, pregunta, "{\"respuesta\":true}", 200));
         comprobarEvaluacion(perfil, "[{\"preguntaId\":2,\"respuesta\":true}]", "[1,3,4]");
 
         JsonNode actualizada = JSON.readTree("{\"preguntaId\":2,\"respuesta\":false}");
-        assertEquals(actualizada, put(pregunta, "{\"respuesta\":false}", 200));
-        assertEquals(actualizada, put(pregunta, "{\"respuesta\":false}", 200));
+        assertEquals(actualizada, put(perfil, pregunta, "{\"respuesta\":false}", 200));
+        assertEquals(actualizada, put(perfil, pregunta, "{\"respuesta\":false}", 200));
         comprobarEvaluacion(perfil, "[{\"preguntaId\":2,\"respuesta\":false}]", "[1,3,4]");
         comprobarEvaluacion(UUID.randomUUID(), "[]", "[1,2,3,4]");
     }
@@ -76,7 +107,7 @@ class EvaluacionControllerTest {
         comprobarEvaluacion(perfil, "[]", "[1,2,3,4]");
 
         for (int id : new int[] {4, 2, 3, 1}) {
-            put("/evaluaciones/" + perfil + "/respuestas/" + id, "{\"respuesta\":false}", 200);
+            put(perfil, "/evaluaciones/me/respuestas/" + id, "{\"respuesta\":false}", 200);
         }
         comprobarEvaluacion(perfil, """
                 [
@@ -89,23 +120,21 @@ class EvaluacionControllerTest {
     }
 
     @Test
-    void rechazaPreguntasInexistentesRespuestasInvalidasYPerfilesSinUuid() throws Exception {
+    void rechazaPreguntasInexistentesYRespuestasInvalidas() throws Exception {
         UUID perfil = UUID.randomUUID();
-        String respuestas = "/evaluaciones/" + perfil + "/respuestas/";
-        put(respuestas + "99", "{\"respuesta\":true}", 404);
-        put(respuestas + "1", "{}", 400);
-        put(respuestas + "1", "{\"respuesta\":null}", 400);
-        put(respuestas + "1", "{\"respuesta\":\"false\"}", 400);
-        put(respuestas + "1", "{\"respuesta\":1}", 400);
-        get("/evaluaciones/NombreVisible", 400);
-        put("/evaluaciones/NombreVisible/respuestas/1", "{\"respuesta\":true}", 400);
+        String respuestas = "/evaluaciones/me/respuestas/";
+        put(perfil, respuestas + "99", "{\"respuesta\":true}", 404);
+        put(perfil, respuestas + "1", "{}", 400);
+        put(perfil, respuestas + "1", "{\"respuesta\":null}", 400);
+        put(perfil, respuestas + "1", "{\"respuesta\":\"false\"}", 400);
+        put(perfil, respuestas + "1", "{\"respuesta\":1}", 400);
         comprobarEvaluacion(perfil, "[]", "[1,2,3,4]");
     }
 
     @Test
     void conservaLaRespuestaAlReiniciarElBackend() throws Exception {
         UUID perfil = UUID.randomUUID();
-        put("/evaluaciones/" + perfil + "/respuestas/3", "{\"respuesta\":true}", 200);
+        put(perfil, "/evaluaciones/me/respuestas/3", "{\"respuesta\":true}", 200);
 
         detener();
         iniciar();
@@ -113,26 +142,45 @@ class EvaluacionControllerTest {
         comprobarEvaluacion(perfil, "[{\"preguntaId\":3,\"respuesta\":true}]", "[1,2,4]");
     }
 
+    @Test
+    void conservaElLegadoSinAtribuirloAunqueCoincidaElUuid() throws Exception {
+        comprobarEvaluacion(LEGADO, "[]", "[1,2,3,4]");
+        var ruta = "/api/v1/acciones-preventivas/me";
+        assertEquals(JSON.createArrayNode(), enviar(MockMvcRequestBuilders.get(ruta).principal(LEGADO::toString), 200));
+        put(LEGADO, "/evaluaciones/me/respuestas/1", "{\"respuesta\":false}", 200);
+        enviar(MockMvcRequestBuilders.post(ruta).principal(LEGADO::toString).contentType("application/json")
+                .content("{\"id\":0,\"completada\":false}"), 201);
+        detener();
+        iniciar();
+        comprobarEvaluacion(LEGADO, "[{\"preguntaId\":1,\"respuesta\":false}]", "[2,3,4]");
+        assertEquals(JSON.readTree("[{\"id\":0,\"completada\":false}]"),
+                enviar(MockMvcRequestBuilders.get(ruta).principal(LEGADO::toString), 200));
+        var jdbc = backend.getBean(JdbcClient.class);
+        assertEquals(true, jdbc.sql("SELECT respuesta FROM respuestas_evaluacion WHERE perfil_id = ? AND pregunta_id = 1")
+                .param(LEGADO).query(Boolean.class).single());
+        assertEquals(true, jdbc.sql("SELECT completada FROM acciones_preventivas WHERE id = 0")
+                .query(Boolean.class).single());
+    }
+
     private static void comprobarEvaluacion(UUID perfil, String respuestas, String pendientes) throws Exception {
         assertEquals(JSON.readTree("""
-                {"perfilId":"%s","respuestas":%s,"preguntasPendientes":%s}
-                """.formatted(perfil, respuestas, pendientes)), get("/evaluaciones/" + perfil, 200));
+                {"usuarioId":"%s","respuestas":%s,"preguntasPendientes":%s}
+                """.formatted(perfil, respuestas, pendientes)), enviar(MockMvcRequestBuilders.get("/api/v1/evaluaciones/me")
+                        .principal(perfil::toString), 200));
     }
 
     private static JsonNode get(String ruta, int estado) throws Exception {
-        return enviar(HttpRequest.newBuilder(URI.create(url + ruta)).GET().build(), estado);
+        return enviar(MockMvcRequestBuilders.get("/api/v1" + ruta), estado);
     }
 
-    private static JsonNode put(String ruta, String cuerpo, int estado) throws Exception {
-        return enviar(HttpRequest.newBuilder(URI.create(url + ruta))
-                .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(cuerpo))
-                .build(), estado);
+    private static JsonNode put(UUID perfil, String ruta, String cuerpo, int estado) throws Exception {
+        return enviar(MockMvcRequestBuilders.put("/api/v1" + ruta).principal(perfil::toString)
+                .contentType("application/json").content(cuerpo), estado);
     }
 
-    private static JsonNode enviar(HttpRequest peticion, int estado) throws Exception {
-        var respuesta = CLIENTE.send(peticion, HttpResponse.BodyHandlers.ofString());
-        assertEquals(estado, respuesta.statusCode(), respuesta::body);
-        return JSON.readTree(respuesta.body());
+    private static JsonNode enviar(MockHttpServletRequestBuilder peticion, int estado) throws Exception {
+        var respuesta = mvc.perform(peticion).andReturn().getResponse();
+        assertEquals(estado, respuesta.getStatus());
+        return JSON.readTree(respuesta.getContentAsString(StandardCharsets.UTF_8));
     }
 }

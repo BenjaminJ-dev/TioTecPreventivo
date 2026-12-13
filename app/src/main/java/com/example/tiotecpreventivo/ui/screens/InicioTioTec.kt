@@ -35,6 +35,8 @@ import androidx.compose.material3.TextButton
 fun InicioTioTec(
     modifier: Modifier = Modifier,
     alComenzar: () -> Unit,
+    rol: String,
+    alCerrar: () -> Unit,
     alVerAlertas: () -> Unit,
     nombrePerfil: String,
     alCambiarNombre: (String) -> Unit,
@@ -65,12 +67,15 @@ fun InicioTioTec(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        Text("Rol · $rol")
+        TextButton(onClick = alCerrar) { Text("Cerrar sesión") }
         Button(onClick = alVerAlertas) {
             Text("Ver alertas de ciberseguridad")
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        if (rol != "USUARIO") return@Column
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -93,7 +98,7 @@ fun InicioTioTec(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Crea tu perfil de prueba",
+                    text = "Perfil en este dispositivo",
                     style = MaterialTheme.typography.titleMedium
                 )
                 if (!perfilConfirmado) {
@@ -155,7 +160,7 @@ fun InicioTioTec(
                             }
 
                             TextButton(onClick = alEditarNombre) {
-                                Text("Cambiar nombre")
+                                Text("Cambiar nombre local")
                             }
                         }
                     }
@@ -164,5 +169,3 @@ fun InicioTioTec(
         }
     }
 }
-
-

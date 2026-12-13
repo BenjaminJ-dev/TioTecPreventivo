@@ -42,12 +42,13 @@ class TioTecViewModelTest {
     @Before
     fun prepararModelo() {
         Dispatchers.setMain(dispatcher)
-        val factory = ViewModelProvider.AndroidViewModelFactory(RuntimeEnvironment.getApplication())
+        val factory = object : ViewModelProvider.Factory {
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                modelClass.cast(TioTecViewModel(RuntimeEnvironment.getApplication(),
+                    AccionPreventivaRepository(dao, { true }, api)))!!
+        }
         modelo = ViewModelProvider(viewModelStore, factory)[TioTecViewModel::class.java]
-        // Sustituye el repositorio antes de ejecutar la carga inicial encolada.
-        val campo = TioTecViewModel::class.java.getDeclaredField("repository")
-        campo.isAccessible = true
-        campo.set(modelo, AccionPreventivaRepository(dao, { true }, api))
+        modelo.usarCatalogo((0..3).toList())
     }
 
     @After
@@ -62,12 +63,12 @@ class TioTecViewModelTest {
 
         modelo.cambiarAccion(2, true)
         dispatcher.scheduler.runCurrent()
-        assertEquals(listOf(false, false, true, false), modelo.accionesCompletadas)
+        assertEquals(listOf(false, false, true, false), (0..3).map(modelo::completada))
         assertEquals(AccionPreventiva(2, true, false), dao.obtener(2))
 
         modelo.cambiarAccion(2, false)
         dispatcher.scheduler.runCurrent()
-        assertEquals(listOf(false, false, false, false), modelo.accionesCompletadas)
+        assertEquals(listOf(false, false, false, false), (0..3).map(modelo::completada))
         assertEquals(AccionPreventiva(2, false, false), dao.obtener(2))
         assertEquals(listOf("GET", "PUT 2 true", "PUT 2 false"), api.llamadas)
     }
@@ -85,7 +86,7 @@ class TioTecViewModelTest {
 
         dispatcher.scheduler.runCurrent()
 
-        assertEquals(listOf(true, true, false, false), modelo.accionesCompletadas)
+        assertEquals(listOf(true, true, false, false), (0..3).map(modelo::completada))
         assertEquals(pendiente, dao.obtener(0))
         assertEquals(listOf("GET", "PUT 0 true"), api.llamadas)
     }
@@ -99,7 +100,7 @@ class TioTecViewModelTest {
         modelo.cambiarAccion(2, true)
         dispatcher.scheduler.runCurrent()
 
-        assertTrue(modelo.accionesCompletadas[2])
+        assertTrue((0..3).map(modelo::completada)[2])
         assertEquals(listOf("GET", "GET", "PUT 2 true"), api.llamadas)
     }
 
@@ -116,17 +117,17 @@ class TioTecViewModelTest {
         modelo.reiniciarProgreso()
         dispatcher.scheduler.runCurrent()
         assertTrue(modelo.reiniciandoProgreso)
-        assertTrue(modelo.accionesCompletadas[1])
+        assertTrue((0..3).map(modelo::completada)[1])
         assertNotNull(dao.obtener(1))
 
         modelo.reiniciarProgreso()
         modelo.cambiarAccion(0, true)
-        assertFalse(modelo.accionesCompletadas[0])
+        assertFalse((0..3).map(modelo::completada)[0])
         ultimaEliminacion.complete(Unit)
         dispatcher.scheduler.runCurrent()
 
         assertEquals(listOf("GET", "DELETE 0", "DELETE 1", "DELETE 2", "DELETE 3"), api.llamadas)
-        assertEquals(listOf(false, false, false, false), modelo.accionesCompletadas)
+        assertEquals(listOf(false, false, false, false), (0..3).map(modelo::completada))
         assertTrue(dao.obtenerTodas().isEmpty())
         assertFalse(modelo.reiniciandoProgreso)
         assertNull(modelo.errorReinicio)
@@ -146,10 +147,21 @@ class TioTecViewModelTest {
         dispatcher.scheduler.runCurrent()
 
         assertEquals(listOf("GET", "DELETE 0", "DELETE 1"), api.llamadas)
-        assertEquals(listOf(false, true, false, false), modelo.accionesCompletadas)
+        assertEquals(listOf(false, true, false, false), (0..3).map(modelo::completada))
         assertEquals(listOf(guardada), dao.obtenerTodas())
         assertFalse(modelo.reiniciandoProgreso)
         assertNotNull(modelo.errorReinicio)
+    }
+
+    @Test
+    fun soloUsaIdsDelCatalogoActual() = runBlocking {
+        dispatcher.scheduler.runCurrent()
+        modelo.usarCatalogo(listOf(15))
+        modelo.cambiarAccion(0, true)
+        modelo.cambiarAccion(15, true)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(modelo.completada(15))
+        assertNull(dao.obtener(0))
     }
 
     @Test
@@ -161,7 +173,7 @@ class TioTecViewModelTest {
         }
         dispatcher.scheduler.runCurrent()
 
-        assertEquals(listOf(false, false, false, false), modelo.accionesCompletadas)
+        assertEquals(listOf(false, false, false, false), (0..3).map(modelo::completada))
         assertTrue(dao.obtenerTodas().isEmpty())
         assertEquals(listOf("GET"), api.llamadas)
     }

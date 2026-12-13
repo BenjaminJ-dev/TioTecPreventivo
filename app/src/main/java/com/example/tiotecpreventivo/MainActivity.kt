@@ -28,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewModelProvider
+import androidx.activity.viewModels
+import com.example.tiotecpreventivo.ui.screens.AccesoTioTec
+import com.example.tiotecpreventivo.ui.viewmodel.AccesoViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.tiotecpreventivo.data.PreguntaEvaluacion
 import com.example.tiotecpreventivo.ui.screens.AlertasAnciScreen
@@ -37,12 +39,16 @@ import com.example.tiotecpreventivo.ui.screens.InicioTioTec
 import com.example.tiotecpreventivo.ui.screens.ResultadoTioTec
 import com.example.tiotecpreventivo.ui.theme.TioTecPreventivoTheme
 import com.example.tiotecpreventivo.ui.viewmodel.AlertasAnciViewModel
-import com.example.tiotecpreventivo.ui.viewmodel.EvaluacionViewModel
-import com.example.tiotecpreventivo.ui.viewmodel.TioTecViewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 
 class MainActivity : ComponentActivity() {
+    private val acceso by viewModels<AccesoViewModel>()
     private var abrirResultados = mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        acceso.alReanudar()
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -53,7 +59,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            ViewModelProvider(this)[TioTecViewModel::class.java].sincronizarChecklist()
+            if (acceso.reintentar) acceso.restaurar()
         }
     }
 
@@ -79,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize()
                 ) { innerPadding ->
                     AppTioTec(
+                        acceso = acceso,
                         modifier = Modifier.padding(innerPadding),
                         abrirResultados = abrirResultados.value,
                         alRecibirApertura = { abrirResultados.value = false }
@@ -91,16 +98,22 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppTioTec(
+    acceso: AccesoViewModel,
     modifier: Modifier = Modifier,
     abrirResultados: Boolean = false,
     alRecibirApertura: () -> Unit = {}
 ) {
+    val cuenta = acceso.cuenta
+    if (cuenta == null) {
+        AccesoTioTec(modifier, acceso)
+        return
+    }
     val pantalla = remember { mutableStateOf("inicio") }
-    val modelo: TioTecViewModel = viewModel()
-    val evaluacion: EvaluacionViewModel = viewModel()
+    val modelo = acceso.checklist
+    val evaluacion = acceso.evaluacion
     val resultado = remember { mutableStateOf<List<PreguntaEvaluacion>>(emptyList()) }
-    val nombrePerfil = rememberSaveable { mutableStateOf("") }
-    val perfilConfirmado = rememberSaveable { mutableStateOf(false) }
+    val nombrePerfil = rememberSaveable(cuenta.id) { mutableStateOf(cuenta.nombre) }
+    val perfilConfirmado = rememberSaveable(cuenta.id) { mutableStateOf(true) }
     val fotoDispositivo = remember { mutableStateOf<Bitmap?>(null) }
 
     val lanzadorCamara = rememberLauncherForActivityResult(
@@ -113,12 +126,13 @@ fun AppTioTec(
     val abrirTrasCargar = remember { mutableStateOf(false) }
     val verResultado = {
         if (evaluacion.validarRespuestas()) {
-            resultado.value = evaluacion.preguntas.sortedBy { it.id }
+            resultado.value = evaluacion.preguntas
+            modelo.usarCatalogo(resultado.value.mapNotNull { it.recomendacion?.id })
             pantalla.value = "resultado"
         }
     }
     LaunchedEffect(abrirResultados) {
-        if (abrirResultados) {
+        if (abrirResultados && cuenta.rol == "USUARIO") {
             alRecibirApertura()
             abrirTrasCargar.value = true
             pantalla.value = "cargarResultado"
@@ -133,11 +147,11 @@ fun AppTioTec(
         }
     }
 
-    val recomendaciones = resultado.value.filter { it.respuesta == false }.map { it.id - 1 }
-    val quedanCasillas = recomendaciones.any { !modelo.accionesCompletadas[it] }
+    val recomendaciones = resultado.value.filter { it.respuesta == false }.mapNotNull { it.recomendacion?.id }
+    val quedanCasillas = recomendaciones.any { !modelo.completada(it) }
     val salirDeResultado = {
-        if (recomendaciones.any { !modelo.accionesCompletadas[it] }) {
-            RecordatorioPreventivoWorker.programar(contexto, recomendaciones.toIntArray())
+        if (recomendaciones.any { !modelo.completada(it) }) {
+            RecordatorioPreventivoWorker.programar(contexto, recomendaciones.toIntArray(), cuenta.id)
         } else {
             RecordatorioPreventivoWorker.cancelar(contexto)
         }
@@ -178,6 +192,8 @@ fun AppTioTec(
     ) { pantallaActual ->
         when (pantallaActual) {
             "inicio" -> InicioTioTec(
+                rol = cuenta.rol,
+                alCerrar = acceso::cerrar,
                 modifier = modifier,
                 alComenzar = {
                     evaluacion.cargar()
@@ -246,12 +262,13 @@ fun AppTioTec(
                 modifier = modifier,
                 preguntas = resultado.value.map { it.texto },
                 respuestas = resultado.value.map { it.respuesta },
-                accionesCompletadas = modelo.accionesCompletadas,
+                recomendaciones = resultado.value.map { it.recomendacion?.texto },
+                accionesCompletadas = resultado.value.map { it.recomendacion?.let { c -> modelo.completada(c.id) } == true },
                 reiniciandoProgreso = modelo.reiniciandoProgreso,
                 errorReinicio = modelo.errorReinicio,
                 alReiniciarProgreso = modelo::reiniciarProgreso,
                 alCambiarAccion = { indice, marcada ->
-                    modelo.cambiarAccion(indice, marcada)
+                    resultado.value[indice].recomendacion?.let { modelo.cambiarAccion(it.id, marcada) }
                 },
                 alVolver = salirDeResultado
             )
