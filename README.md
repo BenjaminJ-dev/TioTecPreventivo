@@ -2,7 +2,7 @@
 
 Aplicación Android desarrollada para promover hábitos de seguridad digital mediante una evaluación preventiva y recomendaciones prácticas.
 
-## Integrantes
+## Integrantes 
 
 - BenjaminJ-dev
 - Matías Bustos
@@ -74,14 +74,21 @@ $h2 = (Get-ChildItem "$HOME\.m2\repository\com\h2database\h2" -Recurse -Filter "
 & "$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe" -cp $h2 org.h2.tools.Console
 ```
 
-En el navegador, reemplaza `RUTA` por la carpeta del proyecto, usando `/`:
+La terminal queda ocupada mientras la consola esté abierta. Si el navegador no se abre solo, entra a `http://localhost:8082` (sin `/h2-console`). Si se abre con una IP de red, cambia la IP por `localhost`.
+
+En el login, borra la URL JDBC que viene por defecto y reemplaza `RUTA` por la carpeta del proyecto, usando `/`:
 
 | Base | JDBC URL | Usuario | Contraseña |
 |---|---|---|---|
 | Usuarios | `jdbc:h2:file:RUTA/backend-usuarios/data/usuarios;IFEXISTS=TRUE` | (vacío) | (vacía) |
 | Preventivo | `jdbc:h2:file:RUTA/backend/data/tiotec;IFEXISTS=TRUE` | `sa` | (vacía) |
 
-Los backends deben estar detenidos, porque bloquean los archivos. Al terminar, desconecta, cierra la consola con `Ctrl + C` y vuelve a ejecutar la app.
+Si la base de usuarios no conecta con el usuario vacío, prueba con `sa`.
+
+- Los backends deben estar detenidos, porque bloquean los archivos.
+- Al terminar, pulsa desconectar y cierra la consola con `Ctrl + C` **antes** de ejecutar la app. Si sigue conectada, mantiene el archivo bloqueado y los backends no arrancan.
+- Al apagar el equipo no queda nada corriendo y los datos se conservan. Al volver a encenderlo, ejecuta la app con Run y, para entrar a H2, repite los comandos de arriba.
+- No borres los archivos de las carpetas `data` para liberar un bloqueo.
 
 La base Room de la app se revisa aparte en Android Studio: **App Inspection → Database Inspector**, con la app abierta.
 
