@@ -115,4 +115,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("com.squareup.retrofit2:retrofit:3.0.0")
     implementation("com.squareup.retrofit2:converter-gson:3.0.0")
+
+    // Al compilar la app en debug (Run), levanta antes los backends locales.
+    tasks.matching { it.name == "assembleDebug" }.configureEach {
+        dependsOn(":iniciarBackends")
+    }
 }

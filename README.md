@@ -2,7 +2,7 @@
 
 Aplicación Android desarrollada para promover hábitos de seguridad digital mediante una evaluación preventiva y recomendaciones prácticas.
 
-## Integrantes 
+## Integrantes
 
 - BenjaminJ-dev
 - Matías Bustos
@@ -29,19 +29,61 @@ Aplicación Android desarrollada para promover hábitos de seguridad digital med
 
 ## Requisitos
 
-- Android Studio
-- JDK 11
-- Dispositivo o emulador con Android 7.0 (API 24) o posterior
+- Windows con PowerShell
+- Android Studio (su JDK integrado sirve para los backends)
+- Emulador con Android 7.0 (API 24) o posterior
+- Conexión a internet la primera vez
+- Puertos 8080 y 8081 libres
 
 ## Cómo ejecutar el proyecto
 
-1. Clona o descarga este repositorio.
-2. Abre la carpeta del proyecto en Android Studio.
-3. Espera a que termine la sincronización de Gradle.
-4. Conecta un dispositivo Android o inicia un emulador.
-5. Ejecuta la configuración **app** desde Android Studio.
+1. Descarga el repositorio y descomprímelo.
+2. Abre la carpeta en Android Studio y espera la sincronización de Gradle.
+3. Selecciona un emulador y la configuración **app**.
+4. Pulsa **Run**. Los backends se compilan y arrancan solos; la primera vez puede tardar varios minutos.
+5. Regístrate en la app. Las bases de datos parten vacías.
 
-La primera vez que se prueben algunas funciones, Android puede solicitar permisos para notificaciones o cámara.
+## Backends locales
+
+Desde la terminal, en la carpeta del proyecto:
+
+- Ver estado: `.\tiotec.cmd estado`
+- Iniciar: `.\tiotec.cmd iniciar`
+- Detener: `.\tiotec.cmd detener`
+
+Los backends quedan encendidos al cerrar la app. Para recompilarlos tras cambiar código Java, deténlos y ejecuta `.\mvnw.cmd -B verify` en la carpeta correspondiente.
+
+La recuperación de contraseña por correo requiere configurar un servidor SMTP aparte.
+
+## Base de datos
+
+Los datos persisten en archivos H2 aunque se reinicien los backends o el equipo:
+
+- Usuarios: `backend-usuarios/data/usuarios.mv.db`
+- Preventivo: `backend/data/tiotec.mv.db`
+
+Se pierden si se borran las carpetas `data` o se usa otra copia del proyecto.
+
+### Acceder a H2
+
+Con los backends compilados al menos una vez, desde PowerShell en la carpeta del proyecto:
+
+```powershell
+.\tiotec.cmd detener
+$h2 = (Get-ChildItem "$HOME\.m2\repository\com\h2database\h2" -Recurse -Filter "h2-*.jar" | Select-Object -Last 1).FullName
+& "$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe" -cp $h2 org.h2.tools.Console
+```
+
+En el navegador, reemplaza `RUTA` por la carpeta del proyecto, usando `/`:
+
+| Base | JDBC URL | Usuario | Contraseña |
+|---|---|---|---|
+| Usuarios | `jdbc:h2:file:RUTA/backend-usuarios/data/usuarios;IFEXISTS=TRUE` | (vacío) | (vacía) |
+| Preventivo | `jdbc:h2:file:RUTA/backend/data/tiotec;IFEXISTS=TRUE` | `sa` | (vacía) |
+
+Los backends deben estar detenidos, porque bloquean los archivos. Al terminar, desconecta, cierra la consola con `Ctrl + C` y vuelve a ejecutar la app.
+
+La base Room de la app se revisa aparte en Android Studio: **App Inspection → Database Inspector**, con la app abierta.
 
 ## Estructura principal
 

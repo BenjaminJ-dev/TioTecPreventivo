@@ -16,3 +16,16 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+
+# Secreto local de los backends
+.tiotec-local.env
+
+# Compilados y bases de datos locales
+/backend/target/
+/backend-usuarios/target/
+/backend/data/
+/backend-usuarios/data/
+
+# Logs de caidas de Java
+hs_err_pid*.log
+replay_pid*.log

@@ -91,23 +91,66 @@ public static class ConsolaTioTec {
     return
 }
 
+# Si los dos servicios de ESTA carpeta ya estan arriba, no hay nada que hacer.
+$activos = 0
 foreach ($s in $servicios) {
-    if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains $s.Puerto) {
-        throw "Puerto $($s.Puerto) ocupado. No se inicio ninguna copia. Comprueba estado."
-    }
     $s.Raiz = Join-Path $PSScriptRoot $s.Carpeta
-    $archivos = @(Get-ChildItem -LiteralPath (Join-Path $s.Raiz 'target') -Filter $s.Jar -File)
-    if ($archivos.Count -ne 1) { throw "Compila primero $($s.Carpeta) con .\mvnw.cmd -B verify" }
+    $numero = Obtener-Escucha $s.Puerto
+    if (!$numero) { continue }
+    $linea = (Get-CimInstance Win32_Process -Filter "ProcessId=$numero").CommandLine
+    $prefijo = '-Dtiotec.local=true -jar "' + (Join-Path $s.Raiz 'target') + '\'
+    if (!$linea -or !$linea.Contains($prefijo)) {
+        throw "Puerto $($s.Puerto) ocupado por otro programa u otra carpeta (PID $numero). Cierralo y reintenta."
+    }
+    $activos++
+}
+if ($activos -eq $servicios.Count) {
+    foreach ($s in $servicios) { Write-Output "$($s.Puerto) ya estaba activo - $(Comprobar-Servicio $s.Puerto)" }
+    return
+}
+# Ambos comparten un token interno, por eso deben iniciarse juntos.
+if ($activos) { throw 'Solo hay un backend activo. Ejecuta .\tiotec.cmd detener y vuelve a iniciar.' }
+
+# JDK: JAVA_HOME, luego .jdks y por ultimo el que trae Android Studio.
+$candidatos = @($env:JAVA_HOME)
+$candidatos += Get-ChildItem "$HOME\.jdks" -Directory -Filter 'ms-17*' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName }
+$candidatos += "$env:ProgramFiles\Android\Android Studio\jbr"
+$jdk = $candidatos | Where-Object { $_ -and (Test-Path "$_\bin\javac.exe") } | Select-Object -First 1
+if (!$jdk) { throw 'Configura JAVA_HOME con un JDK 17 o superior.' }
+$env:JAVA_HOME = $jdk
+
+# Compilar solo si falta el .jar.
+foreach ($s in $servicios) {
+    $destino = Join-Path $s.Raiz 'target'
+    $archivos = @(Get-ChildItem -Path $destino -Filter $s.Jar -File -ErrorAction SilentlyContinue)
+    if (!$archivos.Count) {
+        Write-Output "Compilando $($s.Carpeta)..."
+        Push-Location $s.Raiz
+        try {
+            & .\mvnw.cmd -B -q package -DskipTests
+            if ($LASTEXITCODE -ne 0) { throw "Fallo la compilacion de $($s.Carpeta)." }
+        } finally { Pop-Location }
+        $archivos = @(Get-ChildItem -Path $destino -Filter $s.Jar -File)
+    }
+    if ($archivos.Count -ne 1) { throw "Se esperaba un solo .jar en $($s.Carpeta)\target." }
     $s.Archivo = $archivos[0].FullName
 }
-$jdk = $env:JAVA_HOME
-if (!$jdk) {
-    $jdk = (Get-ChildItem "$HOME\.jdks" -Directory -Filter 'ms-17*' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+
+# Secreto JWT: se genera una vez y se reutiliza. No debe subirse a Git.
+$archivoSecreto = Join-Path $PSScriptRoot '.tiotec-local.env'
+if (!$env:TIOTEC_JWT_SECRET) {
+    if (!(Test-Path -LiteralPath $archivoSecreto)) {
+        $generador = [Security.Cryptography.RandomNumberGenerator]::Create()
+        $clave = New-Object byte[] 32
+        $generador.GetBytes($clave)
+        $generador.Dispose()
+        Set-Content -LiteralPath $archivoSecreto -Value ([Convert]::ToBase64String($clave)) -Encoding Ascii
+    }
+    $env:TIOTEC_JWT_SECRET = (Get-Content -LiteralPath $archivoSecreto -Raw).Trim()
 }
-if (!$jdk -or !(Test-Path "$jdk\bin\java.exe")) { throw 'Configura JAVA_HOME con un JDK 17 o superior.' }
 try { $valida = [Convert]::FromBase64String($env:TIOTEC_JWT_SECRET).Length -ge 32 } catch { $valida = $false }
-if (!$valida) { throw 'Falta TIOTEC_JWT_SECRET estable en Base64 (minimo 32 bytes).' }
+if (!$valida) { throw 'Secreto invalido. Borra .tiotec-local.env y reintenta.' }
 
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $bytes = New-Object byte[] 48
